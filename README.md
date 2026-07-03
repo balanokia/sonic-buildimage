@@ -63,6 +63,12 @@
 
 All SONiC project build pipelines can be found at [Download Portal for SONiC Images](https://sonic-build.azurewebsites.net/pipelines)
 
+## Local VRRP Integration History
+
+- 2026-07-03: Branch `vrrp_pr1446_pr18617_pr20383_single-commit-LTS_v2` adds a fix in `src/sonic-frr-mgmt-framework/frrcfgd/frrcfgd.py` so VRRP VIP parsing accepts both list payloads and comma-separated strings.
+- 2026-07-03: This resolves runtime failure in `frrcfgd` (`AttributeError: 'list' object has no attribute 'split'`) that prevented VRRP configuration from reaching FRR `vrrpd`.
+- 2026-07-03: RCA shows `patches_v3_nokia_master` already carried this behavior in patch `0011-sonic-frr-mgmt-framework-vrrp-vip-list-fix.patch`, which is why the issue was not reproducible in that stream.
+
 # sonic-buildimage
 
 ## Build SONiC Switch Images

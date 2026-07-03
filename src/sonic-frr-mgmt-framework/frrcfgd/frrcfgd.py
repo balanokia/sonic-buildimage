@@ -2429,6 +2429,7 @@ class BGPConfigDaemon:
         key_params = key.split('|')
         intf_cmd = 'interface {}'.format(key_params[0])
         cmd = 'vrrp {}'.format(key_params[1])
+        as_list = lambda v: v if isinstance(v, list) else str(v).split(',')
 
         if not data:
             command = ['vtysh', '-c', 'configure terminal', '-c', intf_cmd, '-c', 'no {}'.format(cmd)]
@@ -2438,7 +2439,7 @@ class BGPConfigDaemon:
         command = ['vtysh', '-c', 'configure terminal', '-c', intf_cmd]
         for param in data:
             if param == 'vip':
-                for vip in data[param].split(','):
+                for vip in as_list(data[param]):
                     vip = vip.strip()
                     if not vip:
                         continue
@@ -2474,6 +2475,7 @@ class BGPConfigDaemon:
         key_params = key.split('|')
         intf_cmd = 'interface {}'.format(key_params[0])
         cmd = 'vrrp6 {}'.format(key_params[1])
+        as_list = lambda v: v if isinstance(v, list) else str(v).split(',')
 
         if not data:
             command = ['vtysh', '-c', 'configure terminal', '-c', intf_cmd, '-c', 'no {}'.format(cmd)]
@@ -2483,7 +2485,7 @@ class BGPConfigDaemon:
         command = ['vtysh', '-c', 'configure terminal', '-c', intf_cmd]
         for param in data:
             if param == 'vip':
-                for vip in data[param].split(','):
+                for vip in as_list(data[param]):
                     vip = vip.strip()
                     if not vip:
                         continue
