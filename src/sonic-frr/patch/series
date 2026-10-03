@@ -76,6 +76,11 @@
 0083-bgpd-fix-crashes-in-EVPN-MH-path-handling-and-VNI-fl.patch
 0084-support-vrrp6-commands-and-tracking-interface.patch
 0085-frr-vrrp6-vty-XFREE-MTYPE_TMP_TTABLE.patch
+0086-vrrpd-init-inteface-down.patch
+0087-vrrpd-show-primary-ip-backup.patch
+0088-vrrp-v6-display-lla-bkp.patch
+0089-frr-vrrp6-vty-virtual-address-xpath-index-delete.patch
+0090-vrrpd-protodown-the-macvlan-when-attached-in-Initialize.patch
 0105-bgpd-Show-all-advertised-paths-including-non-best-paths-only-if-addpath-is-enabled.patch
 0106-bgpd-Fix-suppress-fib-pending-config-race-condition.patch
 0108-zebra-defer-rib-sweep-until-metaqueue-drained.patch
