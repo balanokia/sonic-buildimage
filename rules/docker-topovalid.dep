@@ -1,0 +1,11 @@
+
+DPATH       := $($(DOCKER_TOPOVALID)_PATH)
+DEP_FILES   := $(SONIC_COMMON_FILES_LIST) rules/docker-topovalid.mk rules/docker-topovalid.dep
+DEP_FILES   += $(SONIC_COMMON_BASE_FILES_LIST)
+DEP_FILES   += $(shell git ls-files $(DPATH))
+
+$(DOCKER_TOPOVALID)_CACHE_MODE  := GIT_CONTENT_SHA
+$(DOCKER_TOPOVALID)_DEP_FLAGS   := $(SONIC_COMMON_FLAGS_LIST)
+$(DOCKER_TOPOVALID)_DEP_FILES   := $(DEP_FILES)
+
+$(eval $(call add_dbg_docker,$(DOCKER_TOPOVALID),$(DOCKER_TOPOVALID_DBG)))

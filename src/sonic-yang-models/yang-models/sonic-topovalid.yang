@@ -1,0 +1,596 @@
+module sonic-topovalid {
+    namespace "http://github.com/sonic-net/sonic-topovalid";
+    prefix stv;
+    yang-version 1.1;
+
+    import sonic-port {
+        prefix prt;
+    }
+
+    import sonic-portchannel {
+        prefix lag;
+    }
+
+    organization
+        "SONiC";
+
+    contact
+        "SONiC";
+
+    description
+        "SONiC topology assurance (topovalid) CONFIG_DB schema.
+        TOPOLOGY_INTENT is the declared cabling / link-attribute design for
+        each local port, typically ingested by ZTP.  TOPOLOGY_PROFILE holds
+        reusable attribute and policy sets that ports reference.
+        TOPOLOGY_INTENT_META records where the intent came from.
+        TOPOVALID_CONFIG holds the global operating mode, overlay limits and
+        scope policy.  In the modes monitor and advisory topovalid writes no
+        CONFIG_DB table.  In operator-override, and only after the operator
+        acknowledged it (override_ack), one process writes exactly one thing:
+        PORT admin_status of a port whose identity check fails and that is eligible
+        (see hold_checks, hold_exclude, hold_max_ports).  There is no
+        ownership table: the record that topovalid holds a port is the volatile
+        STATE_DB row TOPOVALID_OVERRIDE_STATE, and a 'config save' during a hold
+        stores the port down (see the syslog tokens TOPOVALID_ASSURED_PORT_DOWN and
+        TOPOVALID_ASSURED_PORT_UP).  PortChannel members are never held.";
+
+    revision 2026-12-05 {
+        description
+            "Design v9, D.14: the mode is the only dial.  Removed the per-port leaf
+            action (alarm | advise | hold) from TOPOLOGY_INTENT and TOPOLOGY_PROFILE;
+            there is no ALARMED state.  Which ports may be held is decided by the
+            global hold_checks, hold_exclude and hold_max_ports.  A document that
+            still carries action is refused by the intent compiler with a clear
+            error.  Never released: the revisions below were not either.";
+    }
+
+    revision 2026-12-04 {
+        description
+            "Design v9, phase 1: removed the container TOPOVALID_OVERRIDE (the
+            ownership record is the STATE_DB row TOPOVALID_OVERRIDE_STATE) and the
+            leaf hold_lag_members (a hold on a PortChannel member is always
+            refused).  Neither was ever released (revision 2026-12-03 was not).";
+    }
+
+    revision 2026-12-03 {
+        description
+            "Design v9 (final): the leaf-list critical_checks is named enforce_checks,
+            as in the design deck; same type, same meaning, same default.  The
+            process that writes the port hold is called assured (it was enforcerd);
+            descriptions follow.  No other change.  The name change is not
+            backward compatible with revision 2026-11-30, which was never released.";
+    }
+
+    revision 2026-11-30 {
+        description
+            "Design v7: mode operator-override (temporary, bounded shutdown of a
+            mismatching port through CONFIG_DB), action hold, override_ack and the
+            hold_* leaves, and the TOPOVALID_OVERRIDE ownership record (removed
+            in 2026-12-04).  Modes
+            monitor and advisory are unchanged.  Every document valid under
+            revision 2026-11-28 stays valid.";
+    }
+
+    revision 2026-11-28 {
+        description
+            "Design v6 intent-configuration revision.  Added TOPOLOGY_PROFILE
+            (reusable attribute and policy sets), TOPOLOGY_INTENT_META
+            (provenance), TOPOLOGY_INTENT leaves profile, admin and description,
+            TOPOVALID_CONFIG leaves undeclared_policy and intent_fallback, must
+            constraints (a subtype needs its identifier), and expected_lag as a
+            PortChannel leafref or 'none'.  All additions are optional, so every
+            document valid under revision 2026-11-26 stays valid.";
+    }
+
+    revision 2026-11-26 {
+        description
+            "Design v4: config-neutral mitigation.  Removed mode 'enforce', actions
+            'bgp_hold' and 'port_down', bgp_neighbor, enforce, probe_*, fresh_slack and
+            breaker leaves.  Added action 'advise', lease_secs and the systemic-guard
+            leaves.  enforce_checks renamed critical_checks (reverted in 2026-12-03).";
+    }
+
+    revision 2026-11-25 {
+        description
+            "Design v3: subtype-aware identity (IEEE Std 802.1AB-2026 Tables 8-2/8-3),
+            probe freshness slack, SFVE score thresholds.";
+    }
+
+    /* IEEE Std 802.1AB-2026 Table 8-2 (chassis ID subtype) - names or numbers.
+     * The numbering differs from the port ID table (MAC = 4 vs 3). */
+    typedef chassis-id-subtype {
+        type union {
+            type uint8 { range "1..7"; }
+            type enumeration {
+                enum chassis-component;
+                enum interface-alias;
+                enum port-component;
+                enum mac-address;
+                enum network-address;
+                enum interface-name;
+                enum local;
+            }
+        }
+        description "Chassis ID subtype as a number (1..7) or a name.";
+    }
+
+    /* IEEE Std 802.1AB-2026 Table 8-3 (port ID subtype). */
+    typedef port-id-subtype {
+        type union {
+            type uint8 { range "1..7"; }
+            type enumeration {
+                enum interface-alias;
+                enum port-component;
+                enum mac-address;
+                enum network-address;
+                enum interface-name;
+                enum agent-circuit-id;
+                enum local;
+            }
+        }
+        description "Port ID subtype as a number (1..7) or a name.";
+    }
+
+    typedef check-name {
+        type enumeration {
+            enum chassis_id;
+            enum port_id;
+            enum port_desc;
+            enum sys_name;
+            enum sys_desc;
+            enum capabilities;
+            enum swap_detect;
+            enum pvid;
+            enum lag;
+            enum max_frame_size;
+            enum dcbx_pfc;
+            enum dcbx_ets;
+        }
+        description
+            "Identifiers of individual validation checks. The first seven
+            belong to the adjacency engine, the rest to the attribute engine.";
+    }
+
+    typedef priority-list {
+        type string {
+            pattern '([0-7](,[0-7]){0,7})?' {
+                error-message "Comma separated priorities in range 0..7.";
+            }
+        }
+        description "Comma separated 802.1p priorities, for example 3,4.";
+    }
+
+    typedef tc-bandwidth-list {
+        type string {
+            pattern '([0-7]:([0-9]|[1-9][0-9]|100)(,[0-7]:([0-9]|[1-9][0-9]|100)){0,7})?' {
+                error-message "Comma separated TC:percent pairs, for example 3:50,4:50.";
+            }
+        }
+        description "Traffic class to bandwidth percentage list.";
+    }
+
+    /* Leaves a port may take from a profile or set itself.  Peer identity
+     * leaves are deliberately NOT here: they describe one cable. */
+    grouping link-attributes {
+        leaf peer_sys_desc_regex {
+            type string { length "1..255"; }
+            description "Regular expression matched against System Description (TLV 6), for example a role fingerprint.";
+        }
+        leaf peer_capabilities {
+            type string {
+                length "1..128";
+                pattern '(other|repeater|bridge|wlan|router|telephone|docsis|station|c-vlan|s-vlan|tpmr)(,(other|repeater|bridge|wlan|router|telephone|docsis|station|c-vlan|s-vlan|tpmr))*' {
+                    error-message "Comma separated capability names (IEEE 802.1AB-2026 Table 8-4).";
+                }
+            }
+            description
+                "Comma separated capabilities that must be enabled in the
+                System Capabilities TLV (7), for example router,bridge.";
+        }
+        leaf expected_pvid {
+            type uint16 { range "1..4094"; }
+            description "Expected IEEE 802.1 Port VLAN ID (OUI 00-80-C2, subtype 1).";
+        }
+        leaf expected_max_frame_size {
+            type uint16 { range "64..16000"; }
+            description "Expected IEEE 802.3 Maximum Frame Size (OUI 00-12-0F, subtype 4).";
+        }
+        leaf pfc_enable {
+            type priority-list;
+            description "Priorities that must have PFC enabled (DCBX PFC TLV audit).";
+        }
+        leaf ets_tc_bandwidth {
+            type tc-bandwidth-list;
+            description
+                "Expected ETS traffic class bandwidth shares (DCBX ETS TLV audit).
+                The sum must not exceed 100; intentd enforces that, YANG cannot.";
+        }
+        leaf dcbx_required {
+            type boolean;
+            default false;
+            description "FAIL (instead of UNKNOWN) if the peer sends no DCBX TLVs.";
+        }
+        leaf-list enforce_checks {
+            type check-name;
+            description
+                "Checks whose FAIL yields MISMATCH (and so can raise a mitigation).
+                Default when empty: chassis_id, port_id, swap_detect.  An enforced
+                check that has nothing to compare (no expected value) is SKIP and
+                cannot fail.  Any other check that fails gives WARN.";
+        }
+        leaf missing_tlv_policy {
+            type enumeration {
+                enum unknown;
+                enum fail;
+            }
+            default unknown;
+            description "Treatment of an expected but unadvertised TLV.";
+        }
+    }
+
+    container sonic-topovalid {
+
+        container TOPOVALID_CONFIG {
+            description "Global topovalid configuration (single key: global).";
+
+            list TOPOVALID_CONFIG_LIST {
+                key "name";
+                max-elements 1;
+
+                leaf name {
+                    type enumeration {
+                        enum global;
+                    }
+                }
+
+                must "mode != 'operator-override' or override_ack = 'true'" {
+                    error-message "mode operator-override needs override_ack true (the operator accepts that topovalid may change PORT admin_status).";
+                }
+                must "not(hold_secs) or not(hold_max_secs) or hold_secs <= hold_max_secs" {
+                    error-message "hold_secs must not exceed hold_max_secs.";
+                }
+
+                leaf mode {
+                    type enumeration {
+                        enum monitor;
+                        enum advisory;
+                        enum operator-override;
+                    }
+                    default monitor;
+                    description
+                        "The only dial.  monitor: the CLI only; a confirmed mismatch is
+                        shown as OBSERVED (no syslog line, not advertised) with would_hold
+                        computed by the real eligibility test.  advisory: also the advice,
+                        one syslog ERR line per episode (ALARM_RAISED) and a leased overlay
+                        record (STATE_DB) with events; no device configuration is changed.
+                        operator-override: in addition, an eligible port is taken
+                        administratively down for a bounded time by writing CONFIG_DB PORT
+                        admin_status (quality-assurance tier); requires override_ack.";
+                }
+
+                leaf override_ack {
+                    type boolean;
+                    default false;
+                    description
+                        "The operator accepts that, in operator-override, topovalid may
+                        write PORT admin_status of eligible ports, so CONFIG_DB is no
+                        longer solely the operator's view.  Without it the mode is
+                        refused here and treated as advisory by the daemons.";
+                }
+
+                leaf hold_secs {
+                    type uint16 { range "5..3600"; }
+                    default 20;
+                    units seconds;
+                    description "First hold: how long the port stays down after APPL_DB confirms it.";
+                }
+                leaf hold_backoff {
+                    type uint8 { range "1..10"; }
+                    default 2;
+                    description "Each further hold of the same episode lasts this many times longer.";
+                }
+                leaf hold_max_secs {
+                    type uint16 { range "5..3600"; }
+                    default 300;
+                    units seconds;
+                    description "Upper bound of any single hold; the assure daemon clamps to it.";
+                }
+                leaf probe_secs {
+                    type uint16 { range "10..600"; }
+                    default 45;
+                    units seconds;
+                    description
+                        "After a release: how long to wait for a freshly learned neighbor
+                        (the first LLDP observation can take up to 40 s).";
+                }
+                leaf hold_max_cycles {
+                    type uint8 { range "1..20"; }
+                    default 5;
+                    description "Holds in one episode before escalation.";
+                }
+                leaf hold_max_ports {
+                    type uint16 { range "1..64"; }
+                    default 1;
+                    description "Ports held at the same time (blast-radius cap).";
+                }
+                leaf confirm_wait {
+                    type uint8 { range "2..120"; }
+                    default 10;
+                    units seconds;
+                    description "Time the assure daemon waits for APPL_DB to show a requested admin_status.";
+                }
+                leaf-list hold_checks {
+                    type check-name;
+                    description
+                        "Failed checks that may cause a hold.  Default when empty:
+                        chassis_id, port_id, swap_detect (identity checks only).  An
+                        attribute-only mismatch never holds.";
+                }
+                leaf-list hold_exclude {
+                    type leafref {
+                        path "/prt:sonic-port/prt:PORT/prt:PORT_LIST/prt:name";
+                    }
+                    description "Ports that are never held (for example uplinks that carry management).";
+                }
+                leaf escalation {
+                    type enumeration {
+                        enum release;
+                        enum quarantine;
+                    }
+                    default release;
+                    description
+                        "After hold_max_cycles holds that did not help.  release: leave the
+                        port up and alarm.  quarantine: keep the port down until the
+                        operator runs 'config topovalid override release'.";
+                }
+                leaf override_epoch {
+                    type uint32;
+                    description
+                        "Incremented by 'config topovalid override reset'; mitigationd
+                        forgets latches and episodes when it changes.";
+                }
+
+                leaf confirm_count {
+                    type uint8 { range "1..20"; }
+                    default 3;
+                    description "Consecutive MISMATCH verdicts before a mitigation is raised.";
+                }
+
+                leaf confirm_secs {
+                    type uint16 { range "0..600"; }
+                    default 10;
+                    units seconds;
+                    description "Minimum time MISMATCH must persist before a mitigation is raised.";
+                }
+
+                leaf release_count {
+                    type uint8 { range "1..20"; }
+                    default 3;
+                    description "Consecutive non-MISMATCH verdicts before a mitigation is withdrawn.";
+                }
+
+                leaf score_pass_min {
+                    type decimal64 { fraction-digits 1; range "0.0..100.0"; }
+                    default 98.0;
+                    description "Topology sub-score at or above which admission may be 'pass'.";
+                }
+
+                leaf score_fail_below {
+                    type decimal64 { fraction-digits 1; range "0.0..100.0"; }
+                    default 80.0;
+                    description "Topology sub-score below which admission is 'fail'.";
+                }
+
+                leaf lease_secs {
+                    type uint16 { range "10..3600"; }
+                    default 60;
+                    units seconds;
+                    description
+                        "Lifetime of a TOPOVALID_MITIGATION overlay record unless it is
+                        renewed (renewed at half-life while the condition holds).
+                        Consumers must ignore expired records.";
+                }
+
+                leaf systemic_pct {
+                    type uint8 { range "1..100"; }
+                    default 25;
+                    description
+                        "Systemic guard: when at least this percentage of intent ports
+                        mismatch together (and systemic_min_ports is reached) the intent
+                        source is the likely culprit: the ERR line says systemic=true, a hold
+                        is refused and intent_suspect is published.";
+                }
+
+                leaf systemic_min_ports {
+                    type uint16 { range "1..4096"; }
+                    default 4;
+                    description "Never call fewer than this many mismatching ports systemic.";
+                }
+
+                leaf undeclared_policy {
+                    type enumeration {
+                        enum report;
+                        enum ignore;
+                    }
+                    default report;
+                    description
+                        "Treatment of a neighbor seen on a PORT that has no (enabled)
+                        intent.  report: it is a rogue-neighbor finding (defect class
+                        A3) and blocks admission 'pass'.  ignore: it is not reported;
+                        use while intent covers only part of the node.  Interfaces that
+                        are not in the PORT table (for example the management port) are
+                        never considered, whatever the value.";
+                }
+
+                leaf intent_fallback {
+                    type enumeration {
+                        enum none;
+                        enum device_neighbor;
+                    }
+                    default none;
+                    description
+                        "Intent for a PORT that has no TOPOLOGY_INTENT entry.  none:
+                        no intent.  device_neighbor: derive peer_sys_name and
+                        peer_port_id from DEVICE_NEIGHBOR (only sys_name is enforced).
+                        An explicit TOPOLOGY_INTENT entry, including a disabled one,
+                        always wins; fields are never merged with DEVICE_NEIGHBOR.";
+                }
+            }
+        }
+
+        container TOPOLOGY_PROFILE {
+            description
+                "Reusable attribute and policy sets.  A TOPOLOGY_INTENT entry that
+                names a profile takes every leaf below from it unless the entry
+                sets that leaf itself (a leaf-list is replaced as a whole).";
+
+            list TOPOLOGY_PROFILE_LIST {
+                key "name";
+
+                leaf name {
+                    type string {
+                        length "1..64";
+                        pattern '[A-Za-z0-9][A-Za-z0-9_.-]*';
+                    }
+                    description "Profile name, for example leaf-uplink-lossless.";
+                }
+                leaf description {
+                    type string { length "1..128"; }
+                }
+                uses link-attributes;
+            }
+        }
+
+        container TOPOLOGY_INTENT_META {
+            description "Provenance of the intent currently loaded (single key: current).";
+
+            list TOPOLOGY_INTENT_META_LIST {
+                key "name";
+                max-elements 1;
+
+                leaf name {
+                    type enumeration {
+                        enum current;
+                    }
+                }
+                leaf source {
+                    type enumeration {
+                        enum ztp;
+                        enum controller;
+                        enum manual;
+                        enum other;
+                    }
+                    description "Who produced this intent.  Informational: published in the node summary.";
+                }
+                leaf revision {
+                    type string {
+                        length "1..64";
+                        pattern '[A-Za-z0-9][A-Za-z0-9._:+@/-]*';
+                    }
+                    description "Version or change identifier of the intent source (for example a cabling-plan revision or commit).";
+                }
+                leaf generated_at {
+                    type string { length "1..40"; }
+                    description "Free-form timestamp of the source, preferably RFC 3339.";
+                }
+                leaf description {
+                    type string { length "1..128"; }
+                }
+            }
+        }
+
+        container TOPOLOGY_INTENT {
+            description "Declared per-port topology and link-attribute intent.";
+
+            list TOPOLOGY_INTENT_LIST {
+                key "ifname";
+
+                must "not(peer_chassis_id_subtype) or peer_chassis_id" {
+                    error-message "peer_chassis_id_subtype needs peer_chassis_id.";
+                }
+                must "not(peer_port_id_subtype) or peer_port_id" {
+                    error-message "peer_port_id_subtype needs peer_port_id.";
+                }
+
+                leaf ifname {
+                    type leafref {
+                        path "/prt:sonic-port/prt:PORT/prt:PORT_LIST/prt:name";
+                    }
+                    description "Local port the intent applies to.";
+                }
+
+                leaf profile {
+                    type leafref {
+                        path "/stv:sonic-topovalid/stv:TOPOLOGY_PROFILE/stv:TOPOLOGY_PROFILE_LIST/stv:name";
+                    }
+                    description "Profile this port takes unset attribute and policy leaves from.";
+                }
+                leaf admin {
+                    type enumeration {
+                        enum enabled;
+                        enum disabled;
+                    }
+                    default enabled;
+                    description
+                        "disabled: the port is waived.  The entry is kept but the port
+                        is not evaluated, scored or mitigated, a mitigation already
+                        raised is withdrawn, and a neighbor on it is not reported as
+                        rogue.  Use while a repair or planned change is in progress.";
+                }
+                leaf description {
+                    type string { length "1..128"; }
+                    description "Free text, for example a cable identifier or a change ticket.";
+                }
+
+                /* ---- Adjacency engine inputs (IEEE 802.1AB base TLVs); one cable ---- */
+                leaf peer_chassis_id {
+                    type string { length "1..255"; }
+                    description "Expected Chassis ID (TLV 1) value, textual form.";
+                }
+                leaf peer_chassis_id_subtype {
+                    type chassis-id-subtype;
+                    description
+                        "Optional expected Chassis ID subtype.  When set, a neighbor
+                        advertising a different subtype never matches.  Values of
+                        mac-address are compared as 6 octets (case-insensitive); all
+                        other subtypes are compared exactly (case-sensitive).";
+                }
+                leaf peer_port_id {
+                    type string { length "1..255"; }
+                    description "Expected Port ID (TLV 2) value.";
+                }
+                leaf peer_port_id_subtype {
+                    type port-id-subtype;
+                    description "Optional expected Port ID subtype (see chassis counterpart).";
+                }
+                leaf peer_port_desc {
+                    type string { length "1..255"; }
+                    description "Expected Port Description (TLV 4).";
+                }
+                leaf peer_sys_name {
+                    type string { length "1..255"; }
+                    description "Expected System Name (TLV 5).";
+                }
+
+                /* ---- Attribute engine inputs that belong to one port ---- */
+                leaf expected_lag {
+                    type union {
+                        type enumeration {
+                            enum none;
+                        }
+                        type leafref {
+                            path "/lag:sonic-portchannel/lag:PORTCHANNEL/lag:PORTCHANNEL_LIST/lag:name";
+                        }
+                    }
+                    description
+                        "PortChannel this port must belong to, or 'none'. Uses IEEE
+                        802.3 Link Aggregation TLV (OUI 00-12-0F, subtype 3) plus local
+                        PORTCHANNEL_MEMBER.";
+                }
+
+                /* ---- Attributes and policy: set here or inherited from the profile ---- */
+                uses link-attributes;
+            }
+        }
+    }
+}

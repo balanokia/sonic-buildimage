@@ -1,0 +1,209 @@
+module sonic-events-topovalid {
+    namespace "http://github.com/sonic-net/sonic-events-topovalid";
+    yang-version 1.1;
+    prefix events-topovalid;
+
+    import sonic-events-common {
+        prefix evtcmn;
+        revision-date 2022-12-01;
+    }
+
+    organization
+        "SONiC";
+
+    contact
+        "SONiC";
+
+    description
+        "YANG schema for topology assurance events.";
+
+    revision 2026-12-05 {
+        description "Design v9, D.14 (the mode is the only dial, no ALARMED state): removed
+            mitigation-observed, because monitor is the CLI only.  mitigation-raised carries
+            mitigation 'alarm' (the one ERR line) or 'hold' (a hold request); 'advise' is gone.
+            hold-refused has the reason no-intent instead of action-not-hold.  The module has
+            not been released.";
+    }
+
+    revision 2026-12-01 {
+        description "Design v8: would-raise renamed mitigation-observed (the word 'would' was
+            ambiguous); mitigation-observed and mitigation-raised carry the operating mode, and
+            mitigation-raised carries the systemic flag.  mitigation-state, which the code
+            already emitted, is now declared.  The module has not been released.";
+    }
+
+    revision 2026-11-30 {
+        description "Design v7: hold-started, hold-released, hold-refused, hold-superseded and
+            hold-escalated (mode operator-override).  mitigation-raised may now carry
+            mitigation 'hold'.";
+    }
+
+    revision 2026-11-26 {
+        description "Design v4: mitigation events describe leased overlay records; would-enforce,
+            port-enforced, port-released and circuit-breaker replaced by would-raise,
+            mitigation-raised, mitigation-withdrawn and intent-suspect.";
+    }
+
+    revision 2026-11-25 {
+        description "Design v3: defect-detected and node-admission-changed events.";
+    }
+
+    grouping port-event {
+        leaf ifname {
+            type string;
+            description "Local interface name.";
+        }
+        leaf checks {
+            type string;
+            description "Comma separated failing checks.";
+        }
+        uses evtcmn:sonic-events-cmn;
+    }
+
+    container sonic-events-topovalid {
+        container topology-mismatch {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "Port verdict changed to MISMATCH.";
+            uses port-event;
+        }
+        container topology-recovered {
+            evtcmn:ALARM_SEVERITY_MINOR;
+            description "Port verdict returned to MATCH.";
+            uses port-event;
+        }
+        container mitigation-raised {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "A confirmed mismatch was advertised: mitigation alarm (one per episode; this is the ERR line) or hold (a hold request, operator-override only).  In advisory mode no device configuration changes.";
+            leaf mitigation {
+                type string;
+            }
+            leaf mode {
+                type string;
+                description "Operating mode when the event fired (advisory or operator-override).";
+            }
+            leaf systemic {
+                type string;
+                description "true when the systemic guard flagged the mismatch: the intent source is suspect (a hold is refused).";
+            }
+            uses port-event;
+        }
+        container mitigation-withdrawn {
+            evtcmn:ALARM_SEVERITY_MINOR;
+            description "A mitigation overlay record was withdrawn.";
+            leaf reason {
+                type string;
+            }
+            uses port-event;
+        }
+        container mitigation-state {
+            evtcmn:ALARM_SEVERITY_MINOR;
+            description "The mitigation state of a port changed (for example IDLE to PENDING, PENDING to ADVISED).  Event only: it has no syslog line, because one confirmed alarm already writes one.";
+            leaf old {
+                type string;
+                description "Previous state.";
+            }
+            leaf new {
+                type string;
+                description "New state.";
+            }
+            leaf reason {
+                type string;
+            }
+            uses port-event;
+        }
+        container hold-started {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "operator-override: APPL_DB confirmed the port is administratively down; the hold timer started.";
+            leaf cycle {
+                type string;
+                description "Hold number within the episode, starting at 1.";
+            }
+            leaf hold-secs {
+                type string;
+            }
+            uses port-event;
+        }
+        container hold-released {
+            evtcmn:ALARM_SEVERITY_MINOR;
+            description "operator-override: the hold ended and admin_status was restored (timer, mode left, release requested or shutdown).";
+            leaf cycle {
+                type string;
+            }
+            leaf reason {
+                type string;
+            }
+            uses port-event;
+        }
+        container hold-refused {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "operator-override: a hold was not applied.  The reason names the rule (mode, no-intent, operator-admin-not-up, excluded, lag-member, hold-limit, systemic, attribute-only, latched, ...).";
+            leaf reason {
+                type string;
+            }
+            uses port-event;
+        }
+        container hold-superseded {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "operator-override: somebody else changed the port's admin_status during a hold.  topovalid released ownership and will not act on this port again until the mismatch clears or the operator resets.";
+            leaf reason {
+                type string;
+            }
+            uses port-event;
+        }
+        container hold-escalated {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "operator-override: hold_max_cycles holds did not clear the mismatch.  The port is released or kept down (quarantine) according to escalation.";
+            leaf cycle {
+                type string;
+            }
+            leaf reason {
+                type string;
+                description "The escalation policy applied: release or quarantine.";
+            }
+            uses port-event;
+        }
+        container defect-detected {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "A topology defect (SFVE class A1..A7) was classified for a port.";
+            leaf defect-class {
+                type string;
+                description "A1 Miswire, A2 Missing Node, A3 Rogue Node, A4 One-Way Link, A5 Role Drift, A6 Breakout Drift.";
+            }
+            leaf confidence {
+                type string;
+                description "Heuristic confidence 0..1.";
+            }
+            leaf evidence-id {
+                type string;
+                description "Content-addressed id of the evidence record.";
+            }
+            uses port-event;
+        }
+        container node-admission-changed {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "Node-level topology admission decision changed (pass, quarantine, fail).";
+            leaf admission {
+                type string;
+            }
+            leaf score {
+                type string;
+            }
+            leaf ifname {
+                type string;
+                description "Always empty; node scoped.";
+            }
+            uses evtcmn:sonic-events-cmn;
+        }
+        container intent-suspect {
+            evtcmn:ALARM_SEVERITY_MAJOR;
+            description "Many ports mismatch together: the intent source (ZTP payload) is suspect.  The alarm line says systemic=true and a hold is refused.";
+            leaf active {
+                type string;
+            }
+            leaf total {
+                type string;
+            }
+            uses port-event;
+        }
+    }
+}
