@@ -279,6 +279,11 @@ INCLUDE_DHCP_RELAY = y
 # INCLUDE_DHCP_SERVER - build dhcp-server package and enable based on config_db.json
 INCLUDE_DHCP_SERVER ?= n
 
+# INCLUDE_TOPOVALID - build docker-topovalid (topology assurance: reports intended-vs-observed
+# LLDP/link-attribute mismatches; writes STATE_DB, and in the opt-in mode operator-override
+# also CONFIG_DB PORT admin_status of hold ports) and register it as a disabled feature
+INCLUDE_TOPOVALID ?= n
+
 # INCLUDE_P4RT - build docker-p4rt for P4RT support
 INCLUDE_P4RT = y
 
